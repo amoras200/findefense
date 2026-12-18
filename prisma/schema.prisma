@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  MEMBER
+}
+
+enum LedgerKind {
+  INCOME
+  SPEND
+  CONTRIBUTION
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  members      Member[]
+  sessions     Session[]
+  ledgerEntries Ledger[] @relation("CreatedBy")
+}
+
+model Household {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  members   Member[]
+  incomes   IncomeSource[]
+  fixed     FixedExpense[]
+  goals     Goal[]
+  months    Month[]
+  spends    OneOffSpend[]
+  ledger    Ledger[]
+  invites   Invite[]
+}
+
+model Member {
+  householdId String
+  userId      String
+  role        Role     @default(MEMBER)
+  createdAt   DateTime @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([householdId, userId])
+  @@index([userId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model IncomeSource {
+  id          String    @id @default(cuid())
+  householdId String
+  name        String
+  amountCents Int
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
+
+model FixedExpense {
+  id          String    @id @default(cuid())
+  householdId String
+  name        String
+  amountCents Int
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
+
+model Goal {
+  id                 String    @id @default(cuid())
+  householdId        String
+  name               String
+  category           String    @default("geral")
+  targetCents        Int       @default(0) // 0 = sem teto
+  months             Int?      // null = sem prazo (usa pct)
+  pct                Int?      // 0-100 quando sem prazo
+  priority           Int       @default(100)
+  openingBalanceCents Int      @default(0)
+  startYm            String?   // YYYY-MM, referencia para overdue
+  archivedAt         DateTime?
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  household          Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  spends             OneOffSpend[]
+  ledger             Ledger[]
+
+  @@index([householdId, priority])
+}
+
+model Month {
+  id                String    @id @default(cuid())
+  householdId       String
+  ym                String    // YYYY-MM
+  actualIncomeCents Int?      // null = usa soma das receitas esperadas ativas
+  extraCents        Int       @default(0)
+  closedAt          DateTime?
+  closeRunId        String?   // identifica lançamentos do fechamento (para reabrir)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  household         Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  spends            OneOffSpend[]
+  ledger            Ledger[]
+
+  @@unique([householdId, ym])
+  @@index([householdId])
+}
+
+model OneOffSpend {
+  id          String    @id @default(cuid())
+  householdId String
+  ym          String
+  name        String
+  amountCents Int
+  goalId      String?   // null = saiu do dinheiro do mes; preenchido = saiu da caixinha
+  createdAt   DateTime  @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  goal        Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  month       Month     @relation(fields: [householdId, ym], references: [householdId, ym], onDelete: Cascade)
+
+  @@index([householdId, ym])
+  @@index([goalId])
+}
+
+model Ledger {
+  id          String     @id @default(cuid())
+  householdId String
+  ym          String
+  kind        LedgerKind
+  goalId      String?
+  description String
+  amountCents Int
+  refId       String?    // liga a one_off_spend ou ao closeRunId
+  createdBy   String?
+  createdAt   DateTime   @default(now())
+  household   Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  goal        Goal?      @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  month       Month      @relation(fields: [householdId, ym], references: [householdId, ym], onDelete: Cascade)
+  creator     User?      @relation("CreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([householdId, ym, createdAt])
+  @@index([householdId, goalId])
+  @@index([refId])
+}
+
+model Invite {
+  id          String    @id @default(cuid())
+  householdId String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
