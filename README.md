@@ -33,40 +33,42 @@ demo@minhasfinancas.local / demo1234
 > O seed é idempotente: se o e-mail demo já existir, ele não recria os dados.
 > Para recomeçar do zero: `docker compose down -v` (apaga o volume), depois rode os passos 3 e 4 novamente.
 
-## Deploy no Railway
+## Deploy no Render
 
-O deploy é feito automaticamente a cada push para `main` (serviço conectado ao GitHub).
+O arquivo `render.yaml` define o serviço web e o Postgres. O deploy é automático a cada push em `main`.
 
-1. No Railway: **New Project → Deploy from GitHub repo → `amoras200/findefense`**.
-2. **+ New → Database → PostgreSQL** no mesmo projeto.
-3. No serviço da app, em **Variables**:
-   - `DATABASE_URL=${{Postgres.DATABASE_URL}}` (ou `DATABASE_PRIVATE_URL`, se disponível)
-   - `APP_URL=https://<seu-servico>.railway.app`
-   - `NODE_ENV=production`, `NEXT_TELEMETRY_DISABLED=1`
-4. Em **Settings → Deploy**:
-   - **Pre-deploy command:** `npx prisma migrate deploy`
-   - **Start command:** `npx next start --port $PORT`
-   - **Healthcheck:** HTTP em `/api/health`
-5. Em **Settings → Networking → Generate Domain**, copie a URL e use-a em `APP_URL` (isso dispara um redeploy).
-6. Crie o primeiro usuário com senha própria (não use o seed demo em produção):
-
-   ```bash
-   railway login
-   railway link
-   railway variable set OWNER_EMAIL=voce@exemplo.com OWNER_NAME=SeuNome OWNER_PASSWORD='senha-longa' --service findefense
-   railway run npm run bootstrap
-   railway variable delete OWNER_EMAIL OWNER_NAME OWNER_PASSWORD --service findefense
-   ```
+1. No Render: **New → Blueprint → Connect** no repo `amoras200/findefense`.
+2. Confirme o branch `main` e o arquivo `render.yaml`, depois clique em **Deploy Blueprint**.
+3. Quando solicitado, informe:
+   - `OWNER_EMAIL`: e-mail da conta principal.
+   - `OWNER_PASSWORD`: senha da conta principal (mín. 8 caracteres).
+   - `OWNER_NAME`: já vem como `Você`; pode ser alterado depois.
+4. O Render cria `findefense` (web) e `findefense-db` (Postgres), aplica as migrations no start e roda o bootstrap após o primeiro deploy.
+5. Acesse `https://findefense.onrender.com` (ou a URL final exibida no serviço) e entre com as credenciais do passo 3.
 
 > O bootstrap é idempotente e cria a casa, o OWNER e o cenário inicial (receitas, gastos fixos e 7 objetivos). Não rode `npm run prisma:seed` em produção.
 
+### Via CLI (opcional)
+
+```bash
+render login
+render workspace set "My Workspace"
+render blueprints validate render.yaml
+render ea blueprints create
+render ea blueprints approve <BLUEPRINT_ID>
+```
+
+Se o Blueprint pedir segredos, preencha `~/.render/state/manual-env-vars/<BLUEPRINT_ID>.json` antes de aprovar e apague o arquivo depois.
+
+> No plano free, o serviço web dorme após inatividade (a primeira requisição pode demorar) e o Postgres tem 1 GB. Para uso contínuo, faça upgrade e configure backups. Comandos úteis: `render services`, `render deploys list`, `render psql <DATABASE_ID>`.
+
 ## Como adicionar a outra pessoa do casal
 
-1. Entre como **OWNER** (conta demo) e clique em **Convidar** no topo.
+1. Entre como **OWNER** (conta principal) e clique em **Convidar** no topo.
 2. Copie o link gerado (ele também é exibido na tela) e envie para a outra pessoa.
    - O link é de **uso único** e expira em **7 dias**.
    - Se precisar, gere outro convite; o anterior deixa de ser necessário.
-   - Em produção, defina `APP_URL=https://seu-dominio` para o link já vir com o domínio correto.
+   - O link usa `APP_URL` se definido; caso contrário, usa o host/protocolo da requisição (funciona com o domínio `.onrender.com`).
 3. A outra pessoa abre o link, preenche nome/e-mail/senha (mín. 8 caracteres) e entra automaticamente na mesma casa.
 
 Não existe cadastro público: só é possível criar conta via convite. Login tem rate limit por IP.
@@ -112,13 +114,14 @@ npm run start            # servir build (após npm run build)
 npm run bootstrap        # criar OWNER + cenário inicial (usa OWNER_EMAIL/OWNER_NAME/OWNER_PASSWORD)
 npx prisma studio        # explorar o banco
 npx prisma migrate dev --name descricao   # criar nova migration (local)
-npx prisma migrate deploy                 # aplicar migrations (produção/Railway)
+npx prisma migrate deploy                 # aplicar migrations (produção/Render)
+render blueprints validate render.yaml    # validar o Blueprint (requer CLI do Render)
 ```
 
 ## Produção
 
-- O Railway fornece HTTPS automático no domínio `.railway.app` e em domínios próprios.
-- Se hospedar em outro lugar, sirva sempre em **HTTPS**, defina `DATABASE_URL` e `APP_URL`, e use `npm run build && npm run start`.
+- O Render fornece HTTPS automático no domínio `.onrender.com` e em domínios próprios.
+- Se hospedar em outro lugar, sirva sempre em **HTTPS**, defina `DATABASE_URL` e, se quiser fixar o domínio dos convites, `APP_URL`; use `npm run build && npm run start`.
 - Não versionar `.env` (já está no `.gitignore`).
-- O rate limit é em memória por instância: mantenha **1 réplica** ou use um store compartilhado (Redis) se escalar.
-- Ative backups/PITR do Postgres no Railway e teste a restauração periodicamente.
+- O rate limit é em memória por instância: o Blueprint usa **1 réplica**; se escalar, use um store compartilhado (Redis).
+- O Postgres free não é adequado para produção: faça upgrade, ative backups/PITR e teste a restauração periodicamente.
