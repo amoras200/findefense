@@ -16,15 +16,16 @@ export async function seedScenario(householdId: string, ym: string, db: Db = pri
 
   await db.incomeSource.createMany({
     data: [
-      { householdId, name: "Salário do estágio", amountCents: 200000, active: true },
-      { householdId, name: "VR (alimentação)", amountCents: 118800, active: true },
+      { householdId, name: "Salário do estágio", amountCents: 200000, category: "SALARIO", active: true },
+      { householdId, name: "VR (vale-refeição)", amountCents: 118800, category: "VR", active: true },
     ],
   });
 
   await db.fixedExpense.createMany({
     data: [
-      { householdId, name: "Almoço (dias presenciais, VR)", amountCents: 45000, active: true },
-      { householdId, name: "Mercado de casa (resto do VR)", amountCents: 73800, active: true },
+      { householdId, name: "Alimentação (VR)", amountCents: 66000, category: "VR_ALIMENTACAO", active: true },
+      { householdId, name: "Lazer (VR)", amountCents: 12800, category: "VR_LAZER", active: true },
+      { householdId, name: "Mercado (VR)", amountCents: 40000, category: "VR_MERCADO", active: true },
     ],
   });
 

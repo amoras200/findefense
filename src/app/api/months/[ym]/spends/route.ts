@@ -1,6 +1,7 @@
 import { getAuth, unauthorized, badRequest } from "@/server/auth";
 import { prisma } from "@/server/db";
 import { getGoalSavedCents } from "@/server/month";
+import { isVrCategory, vrCategoryLabel } from "@/domain/vr";
 import { z } from "zod";
 
 function validYm(ym: string) {
@@ -11,6 +12,11 @@ const schema = z.object({
   name: z.string().min(1).max(120),
   amountCents: z.number().int().positive(),
   goalId: z.string().nullable().optional(), // null = dinheiro do mes
+  category: z
+    .string()
+    .refine((value) => value === "GERAL" || isVrCategory(value), "Categoria inválida")
+    .optional()
+    .default("GERAL"),
 });
 
 export async function POST(req: Request, { params }: { params: { ym: string } }) {
@@ -22,7 +28,8 @@ export async function POST(req: Request, { params }: { params: { ym: string } })
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) return badRequest("Dados inválidos");
-  const { name, amountCents, goalId } = parsed.data;
+  const { name, amountCents, goalId, category } = parsed.data;
+  if (goalId && category !== "GERAL") return badRequest("Gasto VR não pode sair de uma caixinha");
 
   const month = await prisma.month.upsert({
     where: { householdId_ym: { householdId: auth.householdId, ym } },
@@ -44,7 +51,7 @@ export async function POST(req: Request, { params }: { params: { ym: string } })
 
   const spend = await prisma.$transaction(async (tx) => {
     const s = await tx.oneOffSpend.create({
-      data: { householdId: auth.householdId, ym, name, amountCents, goalId: goalId ?? null },
+      data: { householdId: auth.householdId, ym, name, amountCents, category, goalId: goalId ?? null },
     });
     await tx.ledger.create({
       data: {
@@ -52,7 +59,11 @@ export async function POST(req: Request, { params }: { params: { ym: string } })
         ym,
         kind: "SPEND",
         goalId: goalId ?? null,
-        description: goalId ? `Gasto da caixinha: ${name}` : `Gasto pontual: ${name}`,
+        description: goalId
+          ? `Gasto da caixinha: ${name}`
+          : category === "GERAL"
+            ? `Gasto pontual: ${name}`
+            : `Gasto VR (${vrCategoryLabel(category)}): ${name}`,
         amountCents,
         refId: s.id,
         createdBy: auth.user.id,

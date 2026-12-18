@@ -22,12 +22,30 @@ type PlanGoal = {
   version?: number;
 };
 
+type VrCategoryData = {
+  key: string;
+  label: string;
+  plannedCents: number;
+  spentCents: number;
+  remainingCents: number;
+};
+
+type VrData = {
+  creditCents: number;
+  plannedCents: number;
+  spentCents: number;
+  remainingCents: number;
+  categories: VrCategoryData[];
+  spends: { id: string; name: string; amountCents: number; category: string; createdAt: string }[];
+};
+
 type MonthData = {
   month: { ym: string; actualIncomeCents: number | null; extraCents: number; closedAt: string | null };
   incomeExpectedCents: number;
   incomes: { id: string; name: string; amountCents: number; active: boolean }[];
   fixed: { id: string; name: string; amountCents: number; active: boolean }[];
   spends: { id: string; name: string; amountCents: number; goalId: string | null; createdAt: string }[];
+  vr: VrData;
   plan: {
     incomeCents: number;
     fixedCents: number;
@@ -67,12 +85,23 @@ export default function Dashboard({ initialData, ym, user }: { initialData: Mont
   const [newFixed, setNewFixed] = useState({ name: "", amount: "" });
   const [newSpend, setNewSpend] = useState({ name: "", amount: "", goalId: "" });
   const [newGoal, setNewGoal] = useState({ name: "", target: "", months: "", pct: "", priority: "" });
+  const [vrForm, setVrForm] = useState(() => ({
+    credit: centsToInput(data.vr.creditCents),
+    planned: Object.fromEntries(data.vr.categories.map((category) => [category.key, centsToInput(category.plannedCents)])) as Record<string, string>,
+  }));
+  const [newVrSpend, setNewVrSpend] = useState({ name: "", amount: "", category: data.vr.categories[0]?.key ?? "VR_ALIMENTACAO" });
 
   useEffect(() => { setData(initialData); }, [initialData]);
   useEffect(() => {
     setActualIncome(data.month.actualIncomeCents == null ? "" : (data.month.actualIncomeCents / 100).toFixed(2).replace(".", ","));
     setExtra((data.month.extraCents / 100).toFixed(2).replace(".", ","));
   }, [data.month.actualIncomeCents, data.month.extraCents]);
+  useEffect(() => {
+    setVrForm({
+      credit: centsToInput(data.vr.creditCents),
+      planned: Object.fromEntries(data.vr.categories.map((category) => [category.key, centsToInput(category.plannedCents)])),
+    });
+  }, [data.vr]);
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/months/${ym}`, { cache: "no-store" });
@@ -144,6 +173,31 @@ export default function Dashboard({ initialData, ym, user }: { initialData: Mont
     if (r) { setNewSpend({ name: "", amount: "", goalId: "" }); await refresh(); await loadLedger(); }
   }
   async function removeSpend(id: string) { if (await api(`/api/spends/${id}`, { method: "DELETE" })) { await refresh(); await loadLedger(); } }
+
+  async function saveVrSettings() {
+    const planned = Object.fromEntries(
+      data.vr.categories.map((category) => [category.key, Math.round(parseMoney(vrForm.planned[category.key] ?? "0") * 100)]),
+    );
+    const r = await api("/api/vr", {
+      method: "PATCH",
+      body: JSON.stringify({ creditCents: Math.round(parseMoney(vrForm.credit) * 100), planned }),
+    });
+    if (r) { flash("ok", "VR atualizado"); await refresh(); }
+  }
+
+  async function addVrSpend() {
+    const amountCents = Math.round(parseMoney(newVrSpend.amount) * 100);
+    if (!newVrSpend.name || amountCents <= 0) return;
+    const r = await api(`/api/months/${ym}/spends`, {
+      method: "POST",
+      body: JSON.stringify({ name: newVrSpend.name, amountCents, category: newVrSpend.category, goalId: null }),
+    });
+    if (r) {
+      setNewVrSpend({ name: "", amount: "", category: newVrSpend.category });
+      await refresh();
+      await loadLedger();
+    }
+  }
 
   async function addGoal() {
     if (!newGoal.name) return;
@@ -299,7 +353,7 @@ export default function Dashboard({ initialData, ym, user }: { initialData: Mont
           <div>
             <label htmlFor="actualIncome">Receita real recebida (R$)</label>
             <input id="actualIncome" inputMode="decimal" placeholder={formatBRL(data.incomeExpectedCents)} value={actualIncome} onChange={(e) => setActualIncome(e.target.value)} disabled={closed} />
-            <div className="muted" style={{ marginTop: 4 }}>Vazio = usa o esperado ({formatBRL(data.incomeExpectedCents)})</div>
+            <div className="muted" style={{ marginTop: 4 }}>Vazio = usa o esperado ({formatBRL(data.incomeExpectedCents)}). VR fica no card separado.</div>
           </div>
           <div>
             <label htmlFor="extra">Gastos extras / imprevistos (R$)</label>
@@ -371,6 +425,118 @@ export default function Dashboard({ initialData, ym, user }: { initialData: Mont
           <div>
             <button className="btn" onClick={addFixed} disabled={busy}>+ gasto fixo</button>
           </div>
+        </div>
+      </div>
+
+      <div className="section card">
+        <h2>VR do mês</h2>
+        <p className="muted" style={{ marginBottom: 12 }}>
+          Alimentação, Lazer e Mercado. Não acumula: cada mês começa do zero.
+        </p>
+        <div className="summary-grid">
+          <Stat label="Crédito VR" value={data.vr.creditCents} sub="valor mensal" />
+          <Stat label="Planejado" value={data.vr.plannedCents} sub="soma das categorias" />
+          <Stat label="Gasto no mês" value={-data.vr.spentCents} negative={data.vr.spentCents > 0} />
+          <Stat
+            label="Saldo do mês"
+            value={data.vr.remainingCents}
+            positive={data.vr.remainingCents > 0}
+            negative={data.vr.remainingCents < 0}
+            sub="não vai para o próximo mês"
+          />
+        </div>
+
+        <div className="row" style={{ marginTop: 12 }}>
+          <div>
+            <label>Crédito VR (R$)</label>
+            <input
+              inputMode="decimal"
+              value={vrForm.credit}
+              onChange={(e) => setVrForm({ ...vrForm, credit: e.target.value })}
+              disabled={busy || closed}
+            />
+          </div>
+          {data.vr.categories.map((category) => (
+            <div key={category.key}>
+              <label>{category.label} planejado (R$)</label>
+              <input
+                inputMode="decimal"
+                value={vrForm.planned[category.key] ?? ""}
+                onChange={(e) => setVrForm({ ...vrForm, planned: { ...vrForm.planned, [category.key]: e.target.value } })}
+                disabled={busy || closed}
+              />
+            </div>
+          ))}
+          <div className="shrink">
+            <button className="btn primary" onClick={saveVrSettings} disabled={busy || closed}>Salvar VR</button>
+          </div>
+        </div>
+
+        <div className="list" style={{ marginTop: 12 }}>
+          {data.vr.categories.map((category) => (
+            <div className="list-item" key={category.key}>
+              <div className="item-main">
+                <div className="item-name">{category.label}</div>
+                <div className="item-meta">Gasto: {formatBRL(category.spentCents)}</div>
+              </div>
+              <div className="item-value">{formatBRL(category.remainingCents)}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="inline-form" style={{ marginTop: 12 }}>
+          <div className="span2">
+            <label>Novo gasto VR</label>
+            <input
+              value={newVrSpend.name}
+              onChange={(e) => setNewVrSpend({ ...newVrSpend, name: e.target.value })}
+              placeholder="Ex.: Almoço de trabalho"
+              disabled={busy || closed}
+            />
+          </div>
+          <div>
+            <label>Valor (R$)</label>
+            <input
+              inputMode="decimal"
+              value={newVrSpend.amount}
+              onChange={(e) => setNewVrSpend({ ...newVrSpend, amount: e.target.value })}
+              disabled={busy || closed}
+            />
+          </div>
+          <div>
+            <label>Categoria</label>
+            <select
+              value={newVrSpend.category}
+              onChange={(e) => setNewVrSpend({ ...newVrSpend, category: e.target.value })}
+              disabled={busy || closed}
+            >
+              {data.vr.categories.map((category) => (
+                <option key={category.key} value={category.key}>{category.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <button className="btn" onClick={addVrSpend} disabled={busy || closed}>+ gasto VR</button>
+          </div>
+        </div>
+
+        <div className="list" style={{ marginTop: 12 }}>
+          {data.vr.spends.map((spend) => (
+            <div className="list-item" key={spend.id}>
+              <div className="item-main">
+                <div className="item-name">{spend.name}</div>
+                <div className="item-meta">
+                  {vrLabel(spend.category, data.vr.categories)}
+                  {" · "}{new Date(spend.createdAt).toLocaleDateString("pt-BR")}
+                </div>
+              </div>
+              <div className="item-value" style={{ color: "var(--red)" }}>- {formatBRL(spend.amountCents)}</div>
+              <div className="item-actions">
+                <button className="btn danger" onClick={() => removeSpend(spend.id)} disabled={busy || closed} aria-label={`Remover ${spend.name}`}>remover</button>
+              </div>
+            </div>
+          ))}
+          {data.vr.spends.length === 0 && <div className="empty">Nenhum gasto VR neste mês.</div>}
         </div>
       </div>
 
@@ -625,6 +791,14 @@ function GoalCard({ goal, onSave, onArchive }: {
       </details>
     </div>
   );
+}
+
+function centsToInput(cents: number) {
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function vrLabel(key: string, categories: VrCategoryData[]) {
+  return categories.find((category) => category.key === key)?.label ?? "VR";
 }
 
 function parseMoney(v: string): number {

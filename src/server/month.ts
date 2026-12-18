@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { computePlan, type GoalInput } from "@/domain/plan";
+import { computeVrOverview, isVrCategory, VR_CREDIT_CATEGORY } from "@/domain/vr";
 import { addMonths, monthsBetween } from "@/lib/format";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -36,10 +37,15 @@ export async function getMonthPlan(householdId: string, ym: string, db: Db = pri
     else if (entry.kind === "SPEND") savedByGoal.set(entry.goalId, cur - entry.amountCents);
   }
 
-  const incomeExpectedCents = incomes.reduce((s, i) => s + i.amountCents, 0);
+  const generalIncomes = incomes.filter((income) => income.category !== VR_CREDIT_CATEGORY);
+  const generalFixed = fixed.filter((expense) => !isVrCategory(expense.category));
+  const generalSpends = spends.filter((spend) => !isVrCategory(spend.category));
+  const vr = computeVrOverview({ incomes, fixedExpenses: fixed, spends });
+
+  const incomeExpectedCents = generalIncomes.reduce((s, i) => s + i.amountCents, 0);
   const incomeCents = month.actualIncomeCents ?? incomeExpectedCents;
-  const fixedCents = fixed.reduce((s, f) => s + f.amountCents, 0);
-  const oneOffFromMonthCents = spends
+  const fixedCents = generalFixed.reduce((s, f) => s + f.amountCents, 0);
+  const oneOffFromMonthCents = generalSpends
     .filter((s) => s.goalId == null)
     .reduce((s, x) => s + x.amountCents, 0);
 
@@ -88,9 +94,10 @@ export async function getMonthPlan(householdId: string, ym: string, db: Db = pri
       closedAt: month.closedAt,
     },
     incomeExpectedCents,
-    incomes,
-    fixed,
-    spends,
+    incomes: generalIncomes,
+    fixed: generalFixed,
+    spends: generalSpends,
+    vr,
     plan: planWithMeta,
   };
 }

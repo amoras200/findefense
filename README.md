@@ -73,6 +73,14 @@ Se o Blueprint pedir segredos, preencha `~/.render/state/manual-env-vars/<BLUEPR
 
 Não existe cadastro público: só é possível criar conta via convite. Login tem rate limit por IP.
 
+## VR (vale-refeição)
+
+- O VR tem um card próprio, separado das receitas, dos gastos fixos e do cálculo de objetivos.
+- Valores iniciais: crédito de R$ 1.188; Alimentação R$ 660; Lazer R$ 128; Mercado R$ 400.
+- Crédito e valores planejados são editáveis no card (`GET/PATCH /api/vr`) e o planejado pode ser diferente do crédito.
+- O gasto VR é lançado no mês, aparece no extrato e desconta apenas o VR; ele não entra em "Disponível para objetivos".
+- O saldo é **por mês**: o que sobrou não soma no mês seguinte. "Receita real recebida" passa a representar o salário sem VR.
+
 ## Backup e restauração
 
 - **Baixar backup** (card "Backup" no fim da tela): gera um JSON com todos os dados da casa (receitas, gastos, objetivos, meses, gastos pontuais, extrato, convites e vínculos de membros). Senhas e hashes de token **não** são exportados.
@@ -91,8 +99,8 @@ Em produção, agende esse dump diariamente e teste a restauração periodicamen
 
 - **Cálculo do plano** (`src/domain/plan.ts`): função pura, centavos inteiros, com testes (`npm test`). Reproduz o cenário da spec (disp. R$2.000, ~R$1.500 alocado, ~R$500 sobra).
 - **Modelo** (Prisma/Postgres): users/households/members, receitas/gastos fixos, objetivos, meses, gastos pontuais, ledger (extrato) imutável, convites e sessões.
-- **API**: login/logout/aceitar convite, convites (`GET/POST /api/invites`, só OWNER), `GET/PATCH /api/months/:ym` (plano calculado no servidor), CRUD receitas/gastos/objetivos, gastos pontuais, fechar/reabrir mês (transação + lock + idempotente), extrato, `GET /api/export` e `POST /api/import`.
-- **UI**: tela única rolável (mobile-first), resumo, mês, receitas/gastos, objetivos (progresso/abaixo-do-ideal/atrasado), gastos pontuais, confirmar aportes, extrato, convite e backup. Valores em BRL, tema claro/escuro.
+- **API**: login/logout/aceitar convite, convites (`GET/POST /api/invites`, só OWNER), `GET/PATCH /api/months/:ym` (plano calculado no servidor), CRUD receitas/gastos/objetivos, `GET/PATCH /api/vr`, gastos pontuais (inclusive VR), fechar/reabrir mês (transação + lock + idempotente), extrato, `GET /api/export` e `POST /api/import`.
+- **UI**: tela única rolável (mobile-first), resumo, mês, receitas/gastos, card VR com crédito/planejado/gasto/saldo, objetivos (progresso/abaixo-do-ideal/atrasado), gastos pontuais, confirmar aportes, extrato, convite e backup. Valores em BRL, tema claro/escuro.
 - **Segurança**: sessão em cookie HttpOnly/Secure (em produção)/SameSite=Lax, senha scrypt, autorização por `household_id` em toda consulta, rate limit em login e aceite de convite, meses fechados protegidos contra edição na API.
 
 ## Decisões adotadas (adaptações ao rascunho)
@@ -103,6 +111,7 @@ Em produção, agende esse dump diariamente e teste a restauração periodicamen
 - Receita do mês = `actualIncomeCents ?? soma(receitas ativas)`.
 - Reabrir mês remove apenas lançamentos do fechamento (`closeRunId`), preservando gastos manuais.
 - Concorrência: `version` em objetivos (409 em conflito). Cadastro fechado (sem rota pública de registro).
+- VR: separado do plano, não cumulativo; saldo do mês = crédito − gastos VR por categoria; gasto VR não desconta caixinha.
 
 ## Comandos úteis
 

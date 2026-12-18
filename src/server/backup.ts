@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { z } from "zod";
 
 const FORMAT = "minhas-financas-backup";
-const VERSION = 1;
+const VERSION = 2;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -65,12 +65,15 @@ const incomeSchema = z.object({
   id: z.string(),
   name: z.string(),
   amountCents: z.number().int(),
+  category: z.string().optional().default("SALARIO"),
   active: z.boolean(),
   createdAt: optionalDate,
   updatedAt: optionalDate,
 });
 
-const fixedSchema = incomeSchema;
+const fixedSchema = incomeSchema.extend({
+  category: z.string().optional().default("GERAL"),
+});
 
 const goalSchema = z.object({
   id: z.string(),
@@ -104,6 +107,7 @@ const spendSchema = z.object({
   ym: z.string().regex(/^\d{4}-\d{2}$/),
   name: z.string(),
   amountCents: z.number().int(),
+  category: z.string().optional().default("GERAL"),
   goalId: z.string().nullable().optional(),
   createdAt: optionalDate,
 });
@@ -129,7 +133,7 @@ const inviteSchema = z.object({
 
 export const backupSchema = z.object({
   format: z.literal(FORMAT),
-  version: z.literal(VERSION),
+  version: z.union([z.literal(1), z.literal(2)]),
   exportedAt: z.string().optional(),
   household: z.object({ id: z.string(), name: z.string(), createdAt: optionalDate }).optional(),
   members: z.array(memberSchema).default([]),
@@ -191,6 +195,7 @@ export async function importHousehold(householdId: string, backup: Backup) {
           householdId,
           name: i.name,
           amountCents: i.amountCents,
+          category: i.category,
           active: i.active,
           ...(i.createdAt ? { createdAt: i.createdAt } : {}),
           ...(i.updatedAt ? { updatedAt: i.updatedAt } : {}),
@@ -203,6 +208,7 @@ export async function importHousehold(householdId: string, backup: Backup) {
           householdId,
           name: f.name,
           amountCents: f.amountCents,
+          category: f.category,
           active: f.active,
           ...(f.createdAt ? { createdAt: f.createdAt } : {}),
           ...(f.updatedAt ? { updatedAt: f.updatedAt } : {}),
@@ -237,6 +243,7 @@ export async function importHousehold(householdId: string, backup: Backup) {
           ym: s.ym,
           name: s.name,
           amountCents: s.amountCents,
+          category: s.category,
           goalId: s.goalId ? goalIds.get(s.goalId) ?? null : null,
           ...(s.createdAt ? { createdAt: s.createdAt } : {}),
         },

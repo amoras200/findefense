@@ -71,12 +71,14 @@ model IncomeSource {
   householdId String
   name        String
   amountCents Int
+  category    String    @default("SALARIO")
   active      Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+  @@index([householdId, category])
 }
 
 model FixedExpense {
@@ -84,12 +86,14 @@ model FixedExpense {
   householdId String
   name        String
   amountCents Int
+  category    String    @default("GERAL")
   active      Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+  @@index([householdId, category])
 }
 
 model Goal {
@@ -138,6 +142,7 @@ model OneOffSpend {
   ym          String
   name        String
   amountCents Int
+  category    String    @default("GERAL")
   goalId      String?   // null = saiu do dinheiro do mes; preenchido = saiu da caixinha
   createdAt   DateTime  @default(now())
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
@@ -145,6 +150,7 @@ model OneOffSpend {
   month       Month     @relation(fields: [householdId, ym], references: [householdId, ym], onDelete: Cascade)
 
   @@index([householdId, ym])
+  @@index([householdId, category])
   @@index([goalId])
 }
 
