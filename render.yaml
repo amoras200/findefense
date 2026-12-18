@@ -7,9 +7,8 @@ services:
     branch: main
     numInstances: 1
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npx prisma migrate deploy && npm start
+    startCommand: npx prisma migrate deploy && npm run bootstrap && npm start
     healthCheckPath: /api/health
-    initialDeployHook: npm run bootstrap
     envVars:
       - key: DATABASE_URL
         fromDatabase:

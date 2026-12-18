@@ -43,7 +43,7 @@ O arquivo `render.yaml` define o serviço web e o Postgres. O deploy é automát
    - `OWNER_EMAIL`: e-mail da conta principal.
    - `OWNER_PASSWORD`: senha da conta principal (mín. 8 caracteres).
    - `OWNER_NAME`: já vem como `Você`; pode ser alterado depois.
-4. O Render cria `findefense` (web) e `findefense-db` (Postgres), aplica as migrations no start e roda o bootstrap após o primeiro deploy.
+4. O Render cria `findefense` (web) e `findefense-db` (Postgres) e, no start, aplica as migrations e roda o bootstrap (idempotente).
 5. Acesse `https://findefense.onrender.com` (ou a URL final exibida no serviço) e entre com as credenciais do passo 3.
 
 > O bootstrap é idempotente e cria a casa, o OWNER e o cenário inicial (receitas, gastos fixos e 7 objetivos). Não rode `npm run prisma:seed` em produção.
